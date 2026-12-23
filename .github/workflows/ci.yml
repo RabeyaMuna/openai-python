@@ -87,7 +87,10 @@ jobs:
         md5="$(grep 'openapi_spec_hash' .stats.yml | cut -d' ' -f2)"
         file="$(basename "$url")"; file="${file#openai%2F}"
         sha="${file#openai-}"; sha="${sha%.yml}"
-        gh release download ci-specs --repo "${{ github.repository }}" --pattern "$file" --dir "$RUNNER_TEMP"
+        if ! gh release download ci-specs --repo "${{ github.repository }}" --pattern "$file" --dir "$RUNNER_TEMP"; then
+          echo "::error::Attach $file to the release \"ci-specs\" of ${{ github.repository }} (the spec .stats.yml names is no longer served)"
+          exit 1
+        fi
         spec="$RUNNER_TEMP/$file"
         if [ "$(sha256sum "$spec" | cut -d' ' -f1)" != "$sha" ] && [ "$(md5sum "$spec" | cut -d' ' -f1)" != "$md5" ]; then
           echo "::error::$file does not match the spec recorded in .stats.yml"
