@@ -1,3 +1,4 @@
+
 name: CI
 on: push
 
@@ -29,7 +30,7 @@ jobs:
     permissions:
       contents: read
       id-token: write
-    runs-on: ubuntu-24.04 # ubuntu-latest at the code's date (it is now 26.04)
+    runs-on: ubuntu-24.04
     steps:
     - uses: actions/checkout@v4
 
@@ -50,17 +51,15 @@ jobs:
   test:
     timeout-minutes: 10
     name: test
-    runs-on: ubuntu-24.04 # ubuntu-latest at the code's date (it is now 26.04)
+    runs-on: ubuntu-24.04
     env:
-      # scripts/mock runs `npm exec @stainless-api/prism-cli@5.8.5`, whose dependencies npm resolves at run time:
-      # resolve them as of the code's date
+      # Resolve Prism dependencies as of the code's date.
       NPM_CONFIG_BEFORE: '2025-08-05T17:01:07Z'
+
     steps:
     - uses: actions/checkout@v4
 
     - name: Set up Node
-      # the Node.js of the runner at the code's date; the Prism mock server fails to download the
-      # OpenAPI spec on the runner's current Node.js
       uses: actions/setup-node@v4
       with:
         node-version: '20.19.4'
@@ -76,27 +75,26 @@ jobs:
     - name: Bootstrap
       run: ./scripts/bootstrap
 
-    - name: Start the mock server with the spec of the code's date
-      # .stats.yml points the mock server at a spec on storage.googleapis.com that is no longer served (HTTP 403).
-      # Use the same file kept as an asset of this repository's "ci-specs" release, checked against the
-      # fingerprints that .stats.yml records for it; scripts/test then uses this running mock server.
-      env:
-        GH_TOKEN: ${{ github.token }}
+    - name: Start the mock server with the pinned spec
       run: |
-        url="$(grep 'openapi_spec_url' .stats.yml | cut -d' ' -f2)"
-        md5="$(grep 'openapi_spec_hash' .stats.yml | cut -d' ' -f2)"
-        file="$(basename "$url")"; file="${file#openai%2F}"
-        sha="${file#openai-}"; sha="${sha%.yml}"
-        if ! gh release download ci-specs --repo "${{ github.repository }}" --pattern "$file" --dir "$RUNNER_TEMP"; then
-          echo "::error::Attach $file to the release \"ci-specs\" of ${{ github.repository }} (the spec .stats.yml names is no longer served)"
+        SPEC="tests/fixtures/openai-d6a16b25b969c3e5382e7d413de15bf83d5f7534d5c3ecce64d3a7e847418f9e.yml"
+        EXPECTED_SHA="d6a16b25b969c3e5382e7d413de15bf83d5f7534d5c3ecce64d3a7e847418f9e"
+        EXPECTED_MD5="0c0bcf4aee9ca2a948dd14b890dfe728"
+
+        if [ ! -f "$SPEC" ]; then
+          echo "::error::Pinned OpenAPI specification not found: $SPEC"
           exit 1
         fi
-        spec="$RUNNER_TEMP/$file"
-        if [ "$(sha256sum "$spec" | cut -d' ' -f1)" != "$sha" ] && [ "$(md5sum "$spec" | cut -d' ' -f1)" != "$md5" ]; then
-          echo "::error::$file does not match the spec recorded in .stats.yml"
+
+        ACTUAL_SHA=$(sha256sum "$SPEC" | cut -d' ' -f1)
+        ACTUAL_MD5=$(md5sum "$SPEC" | cut -d' ' -f1)
+
+        if [ "$ACTUAL_SHA" != "$EXPECTED_SHA" ] && [ "$ACTUAL_MD5" != "$EXPECTED_MD5" ]; then
+          echo "::error::OpenAPI specification checksum mismatch"
           exit 1
         fi
-        ./scripts/mock "$spec" --daemon
+
+        ./scripts/mock "$SPEC" --daemon
 
     - name: Run tests
       run: ./scripts/test
